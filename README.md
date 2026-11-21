@@ -1,7 +1,8 @@
 # Throttle
 
-Tracks fuel fill-ups for the Royal Enfield and works out mileage, ₹/L, ₹/km, km/day and
-range from them. It replaces the fuel spreadsheet.
+Tracks fuel fill-ups for one or more vehicles (it started with the Royal Enfield) and works
+out mileage, ₹/L, ₹/km, km/day and range from them, per vehicle. It replaces the fuel
+spreadsheet.
 
 Throttle is a standalone app with its own PostgreSQL database. It shares no data, files or
 database with Fintra, Nivesh or the hub.
@@ -64,8 +65,9 @@ server you run instead, set `TEST_DATABASE_URL` to a **disposable** database; th
 - `tests/calc.test.js`: every derived value and summary metric, checked against the
   spreadsheet figures.
 - `tests/validation.test.js`: every validation rule.
-- `tests/database.test.js`: migrations, the 10-row seed import and its derived values, the
-  same rules enforced through the database layer, owner isolation.
+- `tests/database.test.js`: migrations (including upgrading a single-vehicle database), the
+  10-row seed import and its derived values, the same rules enforced through the database
+  layer, vehicles (add, unique names, per-vehicle figures, delete rules), owner isolation.
 
 ## Environment variables
 
@@ -78,11 +80,33 @@ All in `.env` (git-ignored). `.env.example` documents each one.
 | `PORT` | `8600` | Listen port |
 | `BASE_PATH` | empty | Serve under a sub-path, e.g. `/throttle`, for the hub |
 | `OWNER_ID` | `00000000-0000-0000-0000-000000000001` | Owner of every row until there's login |
-| `VEHICLE_NAME` | `Royal Enfield` | Name of the vehicle created on first run |
+| `VEHICLE_NAME` | `Royal Enfield` | Name of the vehicle created on first run (when there are none) |
 | `APP_TIMEZONE` | `Asia/Kolkata` | Decides "today" for the date default and the no-future-dates rule |
-| `DEFAULT_TANK_CAPACITY_LITRES` | `13` | Starting value for Settings |
-| `DEFAULT_USABLE_LITRES_FOR_RANGE` | `13` | Starting value for Settings |
+| `DEFAULT_TANK_CAPACITY_LITRES` | `13` | Pre-filled tank size for a new vehicle |
+| `DEFAULT_USABLE_LITRES_FOR_RANGE` | `13` | Pre-filled usable litres for a new vehicle |
 | `TEST_DATABASE_URL` | unset | Optional disposable database for `npm test` |
+
+## Vehicles
+
+Every fill-up belongs to one vehicle, and every figure (mileage, ₹/km, totals, range, the
+fuel breakdown, the CSV export) comes from the selected vehicle's fill-ups only. Tank
+capacity and usable litres are per vehicle too; **Settings** edits the selected one.
+
+- Pick a vehicle from the menu next to the Throttle name. The **Vehicles** tab lists them
+  all with their fill-up counts. Both offer **Add vehicle** and delete.
+- Names are unique, ignoring case and repeated spaces. Make/model and registration are optional.
+- Deleting a vehicle deletes its fill-ups too. The dialog fetches a fresh count, says how
+  many fill-ups will go, offers that vehicle's CSV first, and asks you to type the name.
+  The count is sent with the delete, and the server refuses if it has changed since.
+- Your only vehicle can't be deleted; add another first.
+- The UI remembers the last vehicle in `localStorage` (`throttle.activeVehicleId`).
+
+API (same shape as Nivesh's profiles): `GET /api/vehicles` (with `fill_up_count`),
+`POST /api/vehicles`, `DELETE /api/vehicles/{id}?expected_fill_ups=N` (409 when it's the
+last vehicle or the count doesn't match). Per-vehicle routes (`/api/fill-ups`,
+`/api/settings`) read the vehicle from the `X-Vehicle-Id` header, and `/api/export` from
+`?vehicle_id=`. With neither, they use the oldest vehicle. An unknown id is a 404, never a
+silent fallback.
 
 ## Migrations
 
@@ -126,8 +150,6 @@ fill-up.
 - Every table has `owner_id`. Row level security is already enabled, with no policies, so
   Supabase's public API can't read the tables. Login means adding policies that compare
   `owner_id` with `auth.uid()` and taking the owner from the session instead of `OWNER_ID`.
-- Settings are per owner for now; vehicles already have their own table, so more vehicles
-  only need a picker in the UI.
 
 ## Adding it to the hub
 
