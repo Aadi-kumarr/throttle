@@ -12,7 +12,11 @@ const config = getConfig();
 const pool = createPool(config.databaseUrl);
 try {
   await migrate(pool);
-  const vehicle = await ensureVehicle(pool, config.ownerId, config.vehicleName);
+  const vehicle = await ensureVehicle(pool, config.ownerId, {
+    name: config.vehicleName,
+    tankCapacity: config.defaultTankCapacity,
+    usableLitres: config.defaultUsableLitres,
+  });
   const count = await importSeed(pool, {
     ownerId: config.ownerId,
     vehicleId: vehicle.id,

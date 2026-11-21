@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function SettingsForm({ settings, onSave }) {
+export function SettingsForm({ vehicleName, settings, onSave }) {
   const [form, setForm] = useState({
     tank_capacity_litres: String(settings.tank_capacity_litres),
     usable_litres_for_range: String(settings.usable_litres_for_range),
@@ -36,10 +36,11 @@ export function SettingsForm({ settings, onSave }) {
   return (
     <Card className="max-w-xl">
       <CardHeader>
-        <CardTitle>Settings</CardTitle>
+        <CardTitle>Settings for {vehicleName}</CardTitle>
         <CardDescription>
           The range estimate is the odometer reading at which the usable litres would run out,
-          at the latest fill-up&apos;s mileage. Changing these recalculates it everywhere.
+          at the latest fill-up&apos;s mileage. These belong to this vehicle only; each vehicle
+          has its own.
         </CardDescription>
       </CardHeader>
       <CardContent>

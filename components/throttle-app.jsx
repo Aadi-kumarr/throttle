@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Bike, CircleAlert, Download, Loader2, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
@@ -19,7 +19,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { apiUrl, fetchJson, sendJson } from "@/lib/fetch-json";
+import {
+  AddVehicleDialog,
+  DeleteVehicleDialog,
+  VehicleMenu,
+  VehiclesView,
+} from "@/components/vehicle-menu";
+import { apiUrl, fetchJson, sendJson, setActiveVehicleId } from "@/lib/fetch-json";
 import { formatDate } from "@/lib/format";
 
 function ThemeToggle() {
@@ -37,30 +43,101 @@ function ThemeToggle() {
   );
 }
 
+// Remembers the last selected vehicle, like Nivesh's nivesh.activeProfileId.
+const VEHICLE_KEY = "throttle.activeVehicleId";
+
+function storedVehicleId() {
+  try {
+    return localStorage.getItem(VEHICLE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeVehicleId(id) {
+  try {
+    localStorage.setItem(VEHICLE_KEY, id);
+  } catch {
+    // Private windows can block storage; the app still works, it just won't remember.
+  }
+}
+
 export function ThrottleApp() {
+  const [vehicles, setVehicles] = useState([]);
+  const [vehicleDefaults, setVehicleDefaults] = useState(null);
+  const [activeId, setActiveId] = useState(null);
+  const activeRef = useRef(null);
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [tab, setTab] = useState("dashboard");
   const [editing, setEditing] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [deletingVehicle, setDeletingVehicle] = useState(null);
 
-  const refresh = useCallback(async () => {
-    try {
-      setData(await fetchJson("/api/fill-ups"));
-      setLoadError(null);
-    } catch (err) {
-      setLoadError(err.message);
-    }
+  const reloadVehicles = useCallback(async () => {
+    const result = await fetchJson("/api/vehicles", { vehicleId: null });
+    setVehicles(result.vehicles);
+    setVehicleDefaults(result.defaults);
+    return result.vehicles;
   }, []);
 
+  // Loads the active vehicle's fill-ups and figures. A response for a vehicle that is
+  // no longer selected is dropped, so nothing shows under the wrong name.
+  const refresh = useCallback(async () => {
+    const id = activeRef.current;
+    if (!id) return;
+    try {
+      const result = await fetchJson("/api/fill-ups", { vehicleId: id });
+      if (activeRef.current !== id) return;
+      setData(result);
+      setLoadError(null);
+    } catch (err) {
+      if (activeRef.current !== id) return;
+      if (err.status === 404) {
+        // Deleted somewhere else: fall back to another vehicle.
+        startWith(await reloadVehicles().catch(() => []), null);
+      } else {
+        setLoadError(err.message);
+      }
+    }
+    // startWith is stable in practice (it only uses refs and setters).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadVehicles]);
+
+  const switchVehicle = useCallback(
+    (id) => {
+      if (id === activeRef.current) return;
+      activeRef.current = id;
+      setActiveVehicleId(id);
+      storeVehicleId(id);
+      setActiveId(id);
+      setData(null);
+      setLoadError(null);
+      setEditing(null);
+      refresh();
+    },
+    [refresh],
+  );
+
+  // The preferred vehicle if it still exists, otherwise the oldest one.
+  function startWith(list, preferredId) {
+    const start = list.find((v) => v.id === preferredId) ?? list[0];
+    if (start) switchVehicle(start.id);
+    else setLoadError("No vehicles found.");
+  }
+
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    reloadVehicles()
+      .then((list) => startWith(list, storedVehicleId()))
+      .catch((err) => setLoadError(err.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function save(request, message) {
     try {
       const result = await request;
       toast.success(message);
-      await refresh();
+      await Promise.all([refresh(), reloadVehicles()]); // fill-up counts change too
       return result;
     } catch (err) {
       toast.error(err.message);
@@ -68,6 +145,19 @@ export function ThrottleApp() {
     }
   }
 
+  async function vehicleCreated(vehicle) {
+    await reloadVehicles();
+    switchVehicle(vehicle.id);
+    toast.success(`Added ${vehicle.name}`);
+  }
+
+  async function vehicleDeleted(result) {
+    const list = await reloadVehicles();
+    if (result.deleted === activeRef.current) startWith(list, null);
+    toast.success(`Deleted ${result.name} and ${result.fill_ups_removed} fill-up${result.fill_ups_removed === 1 ? "" : "s"}`);
+  }
+
+  const activeVehicle = vehicles.find((v) => v.id === activeId) ?? null;
   const unsetCount = data?.fillUps.filter((r) => r.fuel_type === null).length ?? 0;
 
   return (
@@ -76,11 +166,17 @@ export function ThrottleApp() {
         <div className="flex items-center gap-2">
           <Bike className="size-6" />
           <h1 className="text-xl font-semibold tracking-tight">Throttle</h1>
-          {data && <span className="text-sm text-muted-foreground">{data.vehicle.name}</span>}
+          <VehicleMenu
+            vehicles={vehicles}
+            active={activeVehicle}
+            onSwitch={switchVehicle}
+            onAdd={() => setAdding(true)}
+            onDelete={setDeletingVehicle}
+          />
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" asChild>
-            <a href={apiUrl("/api/export")} download>
+          <Button variant="outline" asChild disabled={!activeId}>
+            <a href={apiUrl(`/api/export?vehicle_id=${activeId ?? ""}`)} download>
               <Download />
               Export CSV
             </a>
@@ -118,11 +214,13 @@ export function ThrottleApp() {
           <Loader2 className="animate-spin" />
         </div>
       ) : data ? (
-        <Tabs value={tab} onValueChange={setTab} className="gap-4">
+        // Keyed by vehicle: switching remounts the tabs, so forms start fresh.
+        <Tabs key={activeId} value={tab} onValueChange={setTab} className="gap-4">
           <TabsList>
             <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
             <TabsTrigger value="add">Add fill-up</TabsTrigger>
             <TabsTrigger value="history">History</TabsTrigger>
+            <TabsTrigger value="vehicles">Vehicles</TabsTrigger>
             <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
 
@@ -134,7 +232,10 @@ export function ThrottleApp() {
             <Card className="max-w-2xl">
               <CardHeader>
                 <CardTitle>Add a fill-up</CardTitle>
-                <CardDescription>Fill the tank to the top each time so mileage stays accurate.</CardDescription>
+                <CardDescription>
+                  Adding to <b className="text-foreground">{data.vehicle.name}</b>. Fill the tank to the
+                  top each time so mileage stays accurate.
+                </CardDescription>
               </CardHeader>
               <CardContent>
                 <FillUpForm
@@ -157,15 +258,39 @@ export function ThrottleApp() {
             />
           </TabsContent>
 
+          <TabsContent value="vehicles">
+            <VehiclesView
+              vehicles={vehicles}
+              activeId={activeId}
+              onSwitch={switchVehicle}
+              onAdd={() => setAdding(true)}
+              onDelete={setDeletingVehicle}
+            />
+          </TabsContent>
+
           <TabsContent value="settings">
             <SettingsForm
               key={data.settings.updated_at}
+              vehicleName={data.vehicle.name}
               settings={data.settings}
               onSave={(values) => save(sendJson("/api/settings", "PUT", values), "Settings saved")}
             />
           </TabsContent>
         </Tabs>
       ) : null}
+
+      <AddVehicleDialog
+        open={adding}
+        onOpenChange={setAdding}
+        vehicles={vehicles}
+        defaults={vehicleDefaults}
+        onCreated={vehicleCreated}
+      />
+      <DeleteVehicleDialog
+        vehicle={deletingVehicle}
+        onClose={() => setDeletingVehicle(null)}
+        onDeleted={vehicleDeleted}
+      />
 
       <Dialog open={!!editing} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="sm:max-w-xl">

@@ -1,15 +1,12 @@
-import { getContext, readJson, route, settingsDefaults } from "@/lib/server";
-import { getSettings, updateSettings } from "@/lib/store";
+import { getContext, readJson, route } from "@/lib/server";
+import { updateVehicleSettings, vehicleSettings } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
-export const GET = route(async () => {
-  const ctx = await getContext();
-  return Response.json(await getSettings(ctx.pool, ctx.ownerId, settingsDefaults(ctx.config)));
-});
+// Tank figures of the selected vehicle.
+export const GET = route(async (request) => Response.json(vehicleSettings((await getContext(request)).vehicle)));
 
 export const PUT = route(async (request) => {
-  const ctx = await getContext();
-  const body = await readJson(request);
-  return Response.json(await updateSettings(ctx.pool, ctx.ownerId, body, settingsDefaults(ctx.config)));
+  const ctx = await getContext(request);
+  return Response.json(await updateVehicleSettings(ctx.pool, ctx, await readJson(request)));
 });
