@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
-import { checkAgainstHistory, parseFillUpInput, parseSettingsInput } from "../lib/validation.js";
+import {
+  checkAgainstHistory,
+  parseExpectedCount,
+  parseFillUpInput,
+  parseSettingsInput,
+  parseVehicleInput,
+} from "../lib/validation.js";
 
 const TODAY = "2026-11-21";
 const valid = { fill_date: "2026-11-20", odometer_km: "37600.5", litres: "11.2", amount_inr: "1400", fuel_type: "XP95" };
@@ -108,5 +114,53 @@ describe("parseSettingsInput", () => {
     assert.ok(parseSettingsInput({ tank_capacity_litres: 0, usable_litres_for_range: 0 }).errors.tank_capacity_litres);
     assert.ok(parseSettingsInput({ tank_capacity_litres: 13, usable_litres_for_range: -2 }).errors.usable_litres_for_range);
     assert.ok(parseSettingsInput({ tank_capacity_litres: 13, usable_litres_for_range: 14 }).errors.usable_litres_for_range);
+  });
+});
+
+describe("parseVehicleInput", () => {
+  const DEFAULTS = { tankCapacity: 13, usableLitres: 13 };
+
+  test("cleans text and fills the tank defaults", () => {
+    const { value, errors } = parseVehicleInput(
+      { name: "  My   Bike ", make_model: "", registration_number: " ka-01 ab 1234 " },
+      DEFAULTS,
+    );
+    assert.equal(errors, undefined);
+    assert.deepEqual(value, {
+      name: "My Bike",
+      make_model: null,
+      registration_number: "KA-01 AB 1234",
+      tank_capacity_litres: 13,
+      usable_litres_for_range: 13,
+    });
+  });
+
+  test("a smaller tank caps the default usable litres", () => {
+    const { value } = parseVehicleInput({ name: "Scooter", tank_capacity_litres: "5.3" }, DEFAULTS);
+    assert.equal(value.tank_capacity_litres, 5.3);
+    assert.equal(value.usable_litres_for_range, 5.3);
+  });
+
+  test("rejects a missing or overlong name and bad fields", () => {
+    for (const name of [undefined, null, "", "   ", 42]) {
+      assert.ok(parseVehicleInput({ name }, DEFAULTS).errors?.name, `name=${name}`);
+    }
+    const bad = (body) => parseVehicleInput({ name: "A", ...body }, DEFAULTS).errors ?? {};
+    assert.ok(parseVehicleInput({ name: "x".repeat(61) }, DEFAULTS).errors.name);
+    assert.ok(bad({ make_model: "x".repeat(81) }).make_model);
+    assert.ok(bad({ make_model: 5 }).make_model);
+    assert.ok(bad({ registration_number: "KA/01" }).registration_number);
+    assert.deepEqual(Object.keys(bad({ tank_capacity_litres: -1 })), ["tank_capacity_litres"]);
+    assert.ok(bad({ tank_capacity_litres: 10, usable_litres_for_range: 11 }).usable_litres_for_range);
+  });
+});
+
+describe("parseExpectedCount", () => {
+  test("accepts a whole number from the query string only", () => {
+    assert.equal(parseExpectedCount("0").value, 0);
+    assert.equal(parseExpectedCount("12").value, 12);
+    for (const raw of [null, undefined, "", "-1", "1.5", "abc", 3]) {
+      assert.ok(parseExpectedCount(raw).errors?.expected_fill_ups, `raw=${raw}`);
+    }
   });
 });
