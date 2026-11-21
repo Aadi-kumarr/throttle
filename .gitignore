@@ -5,3 +5,7 @@ node_modules/
 !.env.example
 *.csv
 .gstack/
+logs/
+*.tsbuildinfo
+# Written by `next dev`; not part of the app.
+AGENTS.md
