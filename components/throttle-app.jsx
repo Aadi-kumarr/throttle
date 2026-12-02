@@ -1,14 +1,11 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bike, CircleAlert, Download, Loader2, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 
-import { DashboardView } from "@/components/dashboard-view";
-import { FillUpForm } from "@/components/fill-up-form";
-import { HistoryTable } from "@/components/history-table";
-import { SettingsForm } from "@/components/settings-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -27,6 +24,26 @@ import {
 } from "@/components/vehicle-menu";
 import { apiUrl, fetchJson, sendJson, setActiveVehicleId } from "@/lib/fetch-json";
 import { formatDate } from "@/lib/format";
+
+// Each tab's code is fetched when the tab is first opened. The chart library comes with
+// the dashboard, so it no longer holds up the first paint.
+const Skeleton = ({ className }) => <div className={`animate-pulse rounded-xl bg-muted ${className}`} />;
+const DashboardView = dynamic(() => import("@/components/dashboard-view").then((m) => m.DashboardView), {
+  ssr: false,
+  loading: () => <Skeleton className="h-96" />,
+});
+const FillUpForm = dynamic(() => import("@/components/fill-up-form").then((m) => m.FillUpForm), {
+  ssr: false,
+  loading: () => <Skeleton className="h-64" />,
+});
+const HistoryTable = dynamic(() => import("@/components/history-table").then((m) => m.HistoryTable), {
+  ssr: false,
+  loading: () => <Skeleton className="h-64" />,
+});
+const SettingsForm = dynamic(() => import("@/components/settings-form").then((m) => m.SettingsForm), {
+  ssr: false,
+  loading: () => <Skeleton className="h-48" />,
+});
 
 function ThemeToggle() {
   const { resolvedTheme, setTheme } = useTheme();
